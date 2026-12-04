@@ -121,6 +121,13 @@ of work's folder.
   `.run-<id>.partial` directory that is removed on failure. If a crash or
   power loss leaves a `.run-*.partial` directory behind, treat it as
   incomplete and delete it.
+- On Windows, another program that briefly opens the new files, such as an
+  antivirus scanner, can make Windows refuse the rename that publishes a
+  run. Ordixa retries it for about three seconds and prints a note when it
+  had to. If the rename is still refused, the run fails with exit code 5
+  and nothing is published; if that program still holds a file open, the
+  `.run-<id>.partial` directory can remain. It is not a result: delete it
+  (the next `run` and the workspace list such folders).
 - Exit codes: 2 profile problem, 3 input problem, 4 integrity check failure,
   5 output location or disk problem, 1 unexpected error. Error messages name
   the file, row, column, and issue code without quoting values.
