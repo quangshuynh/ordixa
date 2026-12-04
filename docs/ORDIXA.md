@@ -364,6 +364,19 @@ written into a hidden `.run-<id>.partial` directory that is renamed to
 `run-<id>` only after the manifest is complete; if anything fails, the
 staging directory is removed, so a `run-<id>` directory is always complete.
 
+On Windows, that rename is refused while another program, such as an
+antivirus scanner checking the new files, has a file in the staging
+directory open (`[WinError 5] Access is denied`) or has the directory
+itself open without allowing its deletion (`[WinError 32]`). Ordixa then
+tries the same rename again after 0.1, 0.2, 0.4, 0.8, and 1.6 seconds and
+prints a note when it needed to. If the rename is still refused after
+those 3.1 seconds, the run fails with exit code 5, the error says how many
+attempts were made, and nothing is published. If that program still has a
+file open without allowing its deletion, the staging directory can remain
+as well; it is not a result and can be deleted. Retrying never copies files
+and never replaces an existing `run-<id>` directory; other errors, and
+other platforms, are not retried.
+
 | File | Deterministic | Contents |
 | --- | --- | --- |
 | `ordixa_exceptions.xlsx` | no (run ID and timestamps) | workbook above |
