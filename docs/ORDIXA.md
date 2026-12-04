@@ -371,7 +371,9 @@ itself open without allowing its deletion (`[WinError 32]`). Ordixa then
 tries the same rename again after 0.1, 0.2, 0.4, 0.8, and 1.6 seconds and
 prints a note when it needed to. If the rename is still refused after
 those 3.1 seconds, the run fails with exit code 5, the error says how many
-attempts were made, and nothing is published. Retrying never copies files
+attempts were made, and nothing is published. If that program still has a
+file open without allowing its deletion, the staging directory can remain
+as well; it is not a result and can be deleted. Retrying never copies files
 and never replaces an existing `run-<id>` directory; other errors, and
 other platforms, are not retried.
 
