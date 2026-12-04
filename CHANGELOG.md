@@ -28,6 +28,17 @@ All notable changes to this project are recorded here. The format follows
   are rejected together as `malformed_row` with their line range, in `run`,
   `check-profile --input`, `clean`, and `compare`.
 
+- On Windows, `run`, `clean`, and `compare` (and so the workspace) no longer
+  fail at once when Windows refuses the rename that publishes a run because
+  another program, such as an antivirus scanner, briefly has the staging
+  folder or a file in it open (`[WinError 5] Access is denied` or
+  `[WinError 32]`). The same rename is tried again after pauses of 0.1 to
+  1.6 seconds (3.1 seconds in all), with a note when that was needed; a
+  refusal that lasts still fails with exit code 5, says how many attempts
+  were made, and publishes nothing.
+  Other errors and other platforms are not retried, and an existing
+  `run-<id>` directory is never replaced.
+
 ### Added
 
 - `run` notes input files with identical contents (their rows are counted
