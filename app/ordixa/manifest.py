@@ -4,9 +4,11 @@ import json
 import secrets
 import shutil
 import subprocess
+import sys
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
+from time import sleep
 
 import pandas as pd
 from openpyxl import load_workbook
@@ -35,6 +37,14 @@ ISSUE_COLUMNS = [
     "value",
     "message",
 ]
+# Windows refuses to rename a folder while another program has a file in it
+# open (error 5, access denied) or has the folder itself open without delete
+# sharing (error 32, sharing violation), as an antivirus scanner briefly does
+# with files just written; publishing tries the same rename again after these
+# pauses, 3.1 seconds in all
+WINDOWS = sys.platform == "win32"
+RENAME_REFUSALS = (5, 32)
+RENAME_RETRY_DELAYS = (0.1, 0.2, 0.4, 0.8, 1.6)
 
 
 def new_run_id(now):
@@ -206,13 +216,73 @@ def create_run_directory(out_dir, run_id, staging=False):
     return run_dir
 
 
+def refused_while_open(error):
+    """
+    recognizes a rename Windows refused because another program has the
+    folder or a file in it open, which ends when that program closes it
+    :param error: exception raised by the rename
+    :returns: true when trying the same rename again can succeed
+    """
+    return (
+        WINDOWS
+        and isinstance(error, PermissionError)
+        and getattr(error, "winerror", None) in RENAME_REFUSALS
+    )
+
+
+def rename_staging_directory(staging_dir, final_dir):
+    """
+    renames a staging directory to its run-<id> name, the one publishing step
+
+    every attempt is the same rename, which never replaces an existing
+    directory. On Windows, a rename refused while another program has the
+    folder or a file in it open is tried again after short pauses, and a note
+    on standard error says so; any other error, or a refusal that outlasts
+    the pauses, is raised
+    :param staging_dir: hidden .run-<id>.partial directory
+    :param final_dir: run-<id> path
+    :returns: none
+    """
+    refusals = 0
+    for delay in (*RENAME_RETRY_DELAYS, None):
+        try:
+            staging_dir.rename(final_dir)
+        except PermissionError as error:
+            if not refused_while_open(error):
+                raise
+            refusals += 1
+            if delay is None:
+                raise PermissionError(
+                    error.errno,
+                    f"{error.strerror} (still refused after {refusals} attempts "
+                    f"over {sum(RENAME_RETRY_DELAYS):g} seconds; another program "
+                    "may be holding the folder or a file in it open)",
+                    error.filename,
+                    error.winerror,
+                    error.filename2,
+                ) from error
+            refused = f"[WinError {error.winerror}] {error.strerror}"
+            sleep(delay)
+        else:
+            if refusals:
+                print(
+                    f"ordixa: note: {final_dir.name} was published on attempt "
+                    f"{refusals + 1}; Windows refused the rename until then "
+                    f"({refused}), as it does while another program, such as an "
+                    "antivirus scanner, has the folder or a file in it open",
+                    file=sys.stderr,
+                )
+            return
+
+
 def publish_run(out_dir, started_at, write):
     """
     writes a run into a hidden staging directory and publishes it atomically
 
     the staging directory is renamed to run-<id> only after write() returns,
     so a run-<id> directory never holds partial outputs; the staging
-    directory is removed if writing fails
+    directory is removed if writing or the rename fails. A rename Windows
+    refuses briefly is retried (see rename_staging_directory)
     :param out_dir: parent output directory
     :param started_at: UTC start time
     :param write: function(staging_dir, final_name, run_id) returning a manifest
@@ -226,7 +296,7 @@ def publish_run(out_dir, started_at, write):
 
     try:
         manifest = write(staging_dir, final_dir.name, run_id)
-        staging_dir.rename(final_dir)
+        rename_staging_directory(staging_dir, final_dir)
     except BaseException:
         shutil.rmtree(staging_dir, ignore_errors=True)
         raise
